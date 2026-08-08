@@ -1,0 +1,10 @@
+node_modules/
+electron-v*/
+dist/
+
+# 杂项
+*.avif
+*.zip
+*.xls
+widget.py
+__pycache__/

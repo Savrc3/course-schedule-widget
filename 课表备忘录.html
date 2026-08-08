@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>课表挂件</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Microsoft YaHei', sans-serif;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  -webkit-app-region: no-drag;
+}
+
+/* ===== 悬浮球 ===== */
+#ball {
+  display: none;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #7c5ce7 0%, #a78bfa 100%);
+  box-shadow: 0 4px 18px rgba(124, 92, 231, 0.5);
+  cursor: pointer;
+  position: fixed;
+  top: 0;
+  left: 0;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: bold;
+  font-size: 15px;
+  transition: transform 0.2s;
+}
+#ball:hover { transform: scale(1.15); }
+
+body.ball #ball { display: flex; }
+
+/* ===== 展开面板 ===== */
+#panel {
+  width: 100vw;
+  height: 100vh;
+  background: #f9f5f0;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.12);
+  overflow: hidden;
+  display: none;
+  flex-direction: column;
+}
+body.expanded #panel { display: flex; }
+
+/* 窗口边缘拉伸热区（内偏移避开 ~5px 系统死区）*/
+.resize-hot {
+  position: fixed;
+  z-index: 9999;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+.resize-n  { top: 2px; left: 10px; right: 10px; height: 5px; cursor: n-resize; }
+.resize-s  { bottom: 2px; left: 10px; right: 10px; height: 5px; cursor: s-resize; }
+.resize-w  { left: 2px; top: 10px; bottom: 10px; width: 5px; cursor: w-resize; }
+.resize-e  { right: 2px; top: 10px; bottom: 10px; width: 5px; cursor: e-resize; }
+.resize-nw { top: 2px; left: 2px; width: 10px; height: 10px; cursor: nw-resize; }
+.resize-ne { top: 2px; right: 2px; width: 10px; height: 10px; cursor: ne-resize; }
+.resize-sw { bottom: 2px; left: 2px; width: 10px; height: 10px; cursor: sw-resize; }
+.resize-se { bottom: 2px; right: 2px; width: 10px; height: 10px; cursor: se-resize; }
+body.ball .resize-hot { display: none; }
+
+/* 右下角拉伸手柄（可见三角，保底方案） */
+#resizeGrip {
+  position: fixed;
+  bottom: 3px;
+  right: 3px;
+  width: 14px;
+  height: 14px;
+  z-index: 10000;
+  cursor: se-resize;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  opacity: 0.35;
+}
+#resizeGrip:hover { opacity: 0.65; }
+#resizeGrip::after {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  border: solid #888;
+  border-width: 0 0 2px 2px;
+  width: 7px;
+  height: 2px;
+}
+#resizeGrip::before {
+  content: '';
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  border: solid #888;
+  border-width: 0 0 2px 2px;
+  width: 4px;
+  height: 2px;
+}
+body.ball #resizeGrip { display: none; }
+
+/* 拖拽条 */
+#dragBar {
+  width: 100%;
+  height: 24px;
+  background: linear-gradient(135deg, #7c5ce7 0%, #a78bfa 100%);
+  -webkit-app-region: drag;
+  cursor: move;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+#dragBar span { -webkit-app-region: no-drag; cursor: pointer; font-size: 16px; line-height: 1; }
+#dragBar span:hover { opacity: 0.7; }
+
+/* 内容区 */
+#content { flex: 1; overflow-y: auto; padding: 10px 12px; }
+
+/* 周次选择 */
+#weekRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #555;
+}
+#weekRow select { padding: 2px 6px; border-radius: 4px; border: 1px solid #ccc; font-size: 12px; }
+
+/* 课表 */
+#schedule { margin-bottom: 10px; }
+
+#schedule h3 {
+  font-size: 12px;
+  color: #555;
+  margin-bottom: 5px;
+  font-weight: 600;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 28px repeat(7, 1fr);
+  gap: 2px;
+  font-size: 11px;
+}
+
+.grid > div {
+  border-radius: 3px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.grid-header {
+  background: rgba(0,0,0,0.05);
+  font-weight: 600;
+  padding: 4px 0;
+  color: #555;
+  font-size: 11px;
+}
+.grid-header.curr { background: #7c5ce7; color: #fff; }
+
+.time-cell {
+  background: rgba(0,0,0,0.03);
+  color: #999;
+  font-size: 11px;
+  height: 42px;
+}
+
+.course-cell {
+  height: 42px;
+  padding: 3px 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #333;
+  background: rgba(255,255,255,0.7);
+  border: 1px solid rgba(0,0,0,0.06);
+  gap: 1px;
+}
+.course-cell.on {
+  background: linear-gradient(135deg, #7c5ce718, #a78bfa18);
+  border-color: #7c5ce744;
+}
+.course-cell .cn { font-weight: 600; color: #444; font-size: 11px; }
+.course-cell .cr { color: #888; font-size: 10px; }
+.course-cell.off { color: #bbb; }
+
+/* 备忘录 */
+#memo { }
+
+#memo h3 {
+  font-size: 13px;
+  color: #555;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.memo-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.memo-row input {
+  flex: 1;
+  padding: 6px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
+  outline: none;
+}
+.memo-row input:focus { border-color: #7c5ce7; }
+.memo-row button {
+  padding: 6px 14px;
+  border: none;
+  border-radius: 6px;
+  background: #7c5ce7;
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+.memo-row button:hover { background: #6b4bd6; }
+
+#memoList { list-style: none; }
+#memoList li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  margin-bottom: 4px;
+  border-radius: 8px;
+  background: #fdf8f0;
+  border: 1px solid #f0e8d8;
+  font-size: 13px;
+  cursor: grab;
+  will-change: transform;
+}
+#memoList li:active { cursor: grabbing; }
+#memoList li.dragging {
+  opacity: 0.92;
+  box-shadow: 0 4px 16px rgba(124,92,231,0.25);
+  z-index: 10;
+  border-color: #d4c8f0;
+}
+#memoList li .drag-handle {
+  color: #ccc;
+  font-size: 14px;
+  cursor: grab;
+  flex-shrink: 0;
+  line-height: 1;
+}
+#memoList li.ok .memo-txt { text-decoration: line-through; color: #bbb; }
+.memo-cb {
+  width: 15px; height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid #ccc;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+#memoList li.ok .memo-cb { background: #7c5ce7; border-color: #7c5ce7; }
+.memo-txt { flex: 1; }
+.memo-del {
+  width: 18px; height: 18px;
+  border: none;
+  background: none;
+  color: #ccc;
+  cursor: pointer;
+  font-size: 14px;
+  border-radius: 4px;
+}
+.memo-del:hover { color: #f44; background: rgba(255,0,0,0.08); }
+
+.empty-hint { text-align: center; color: #bbb; font-size: 12px; padding: 16px; }
+
+.memo-edit-input {
+  flex: 1;
+  padding: 2px 6px;
+  border: 1px solid #7c5ce7;
+  border-radius: 4px;
+  font-size: 13px;
+  outline: none;
+  background: #fff;
+  font-family: inherit;
+}
+
+/* 备忘录列表中的图片/详情标记 */
+.memo-badges { display: flex; gap: 4px; flex-shrink: 0; align-items: center; }
+.memo-badge { font-size: 13px; opacity: 0.6; }
+
+/* ===== 备忘录详情模态框 ===== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.35);
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.18s ease;
+}
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+.modal-card {
+  width: 400px;
+  max-width: 90vw;
+  max-height: 85vh;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.2);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: slideUp 0.22s ease;
+}
+@keyframes slideUp { from { transform: translateY(30px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+.modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: linear-gradient(135deg, #7c5ce7 0%, #a78bfa 100%);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.modal-header span:last-child {
+  cursor: pointer;
+  font-size: 20px;
+  line-height: 1;
+  opacity: 0.8;
+}
+.modal-header span:last-child:hover { opacity: 1; }
+
+.modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#modalTitle {
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+  font-family: inherit;
+}
+#modalTitle:focus { border-color: #7c5ce7; }
+
+#modalDetail {
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  font-size: 13px;
+  outline: none;
+  font-family: inherit;
+  resize: vertical;
+  min-height: 140px;
+  line-height: 1.6;
+}
+#modalDetail:focus { border-color: #7c5ce7; }
+
+.image-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.image-thumb {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f5f5f5;
+  border: 1px solid #eee;
+}
+.image-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.image-thumb .img-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.5);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.image-thumb:hover .img-del { opacity: 1; }
+
+.add-img-btn {
+  padding: 10px;
+  border: 2px dashed #ddd;
+  border-radius: 8px;
+  background: none;
+  color: #999;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s, color 0.15s;
+}
+.add-img-btn:hover { border-color: #7c5ce7; color: #7c5ce7; }
+
+
+</style>
+</head>
+<body class="ball">
+
+<!-- 悬浮球 -->
+<div id="ball" onclick="expand()">课</div>
+
+<!-- 展开面板 -->
+<div id="panel">
+  <div id="dragBar">
+    <span>课表备忘录</span>
+    <span title="收起" onclick="collapse()">−</span>
+  </div>
+  <div id="content">
+    <div id="weekRow">
+      第 <select id="weekSelect"></select> 周
+    </div>
+    <div id="schedule">
+      <h3 style="display:flex;align-items:center;justify-content:space-between;">
+        本周课表
+        <span style="font-weight:400;font-size:11px;display:flex;gap:4px;">
+          <button onclick="importScheduleClick()" style="padding:2px 8px;border:1px solid #7c5ce7;border-radius:4px;background:#fff;color:#7c5ce7;cursor:pointer;font-size:11px;">导入</button>
+          <button onclick="exportSchedule()" style="padding:2px 8px;border:1px solid #ccc;border-radius:4px;background:#fff;color:#888;cursor:pointer;font-size:11px;">导出</button>
+        </span>
+      </h3>
+      <div class="grid" id="scheduleGrid"></div>
+      <input type="file" id="scheduleFileInput" accept=".json" style="display:none" onchange="importSchedule(this.files[0])">
+    </div>
+    <div id="memo">
+      <h3>备忘录</h3>
+      <div class="memo-row">
+        <input type="text" id="memoInput" placeholder="写点备忘..." maxlength="150">
+        <button onclick="addMemo()">添加</button>
+      </div>
+      <ul id="memoList"></ul>
+    </div>
+  </div>
+</div>
+
+<!-- 窗口拉伸热区 -->
+<div class="resize-hot resize-n"></div>
+<div class="resize-hot resize-s"></div>
+<div class="resize-hot resize-w"></div>
+<div class="resize-hot resize-e"></div>
+<div class="resize-hot resize-nw"></div>
+<div class="resize-hot resize-ne"></div>
+<div class="resize-hot resize-sw"></div>
+<div class="resize-hot resize-se"></div>
+<div id="resizeGrip" class="resize-hot resize-se"></div>
+
+<!-- 备忘录详情模态框 -->
+<div id="memoModal" class="modal-overlay" style="display:none" onclick="onBackdropClick(event)">
+  <div class="modal-card">
+    <div class="modal-header">
+      <span>备忘录详情</span>
+      <span onclick="closeModal()">×</span>
+    </div>
+    <div class="modal-body">
+      <input type="text" id="modalTitle" placeholder="标题" maxlength="150">
+      <textarea id="modalDetail" placeholder="写点详细内容..."></textarea>
+      <div class="image-grid" id="modalImageGrid"></div>
+      <button class="add-img-btn" onclick="pickImage()">+ 添加图片</button>
+    </div>
+  </div>
+  <input type="file" id="imageFileInput" accept="image/*" style="display:none" onchange="onImagePicked(event)">
+</div>
+
+
+<script>
+// ===== 展开/收起 =====
+function expand() {
+  document.body.className = 'expanded';
+  console.log('expand');
+}
+
+function collapse() {
+  document.body.className = 'ball';
+  console.log('collapse');
+}
+
+// ===== 手动窗口拉伸 =====
+let resizingDir = null;
+
+document.querySelectorAll('.resize-hot').forEach(el => {
+  el.addEventListener('mousedown', e => {
+    resizingDir = [...el.classList].find(c => c.startsWith('resize-') && c !== 'resize-hot').replace('resize-', '');
+    console.log('resize-start:' + resizingDir + ':' + e.screenX + ':' + e.screenY);
+    e.preventDefault();
+    e.stopPropagation();
+  });
+});
+
+document.addEventListener('mousemove', e => {
+  if (!resizingDir) return;
+  console.log('resize-move:' + resizingDir + ':' + e.screenX + ':' + e.screenY);
+});
+
+document.addEventListener('mouseup', () => {
+  if (resizingDir) {
+    console.log('resize-end');
+    resizingDir = null;
+  }
+});
+
+// ===== 课表数据 =====
+// schedule[day][slot] = [{ name, weeks, room }]
+const SK_SCHEDULE = 'widget_schedule_v1';
+
+function r(a, b) { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; }
+
+const defaultSchedule = [
+  [ // 周一
+    [{ name: '示例课程 A', weeks: r(1,16), room: '教学楼 101' }],
+    [{ name: '示例课程 B', weeks: r(1,16), room: '教学楼 102' }],
+    [],
+    [{ name: '示例课程 C', weeks: r(1,16), room: '实验楼 201' }],
+    [],
+  ],
+  [ // 周二
+    [],
+    [{ name: '示例课程 D', weeks: r(1,16), room: '教学楼 103' }],
+    [],
+    [{ name: '示例课程 E', weeks: r(1,16), room: '实验楼 202' }],
+    [],
+  ],
+  [ // 周三
+    [{ name: '示例课程 A', weeks: r(1,16), room: '教学楼 101' }],
+    [],
+    [{ name: '示例课程 F', weeks: r(1,16), room: '教学楼 104' }],
+    [],
+    [{ name: '示例课程 B', weeks: r(1,16), room: '教学楼 102' }],
+  ],
+  [ // 周四
+    [],
+    [{ name: '示例课程 G', weeks: r(1,16), room: '实验楼 203' }],
+    [],
+    [{ name: '示例课程 H', weeks: r(1,16), room: '教学楼 105' }],
+    [],
+  ],
+  [ // 周五
+    [{ name: '示例课程 C', weeks: r(1,16), room: '实验楼 201' }],
+    [],
+    [{ name: '示例课程 D', weeks: r(1,16), room: '教学楼 103' }],
+    [],
+    [{ name: '示例课程 E', weeks: r(1,16), room: '实验楼 202' }],
+  ],
+  [ // 周六
+    [], [], [], [],
+    [],
+  ],
+  [ // 周日
+    [], [], [], [], [],
+  ],
+];
+
+function loadSchedule() {
+  try {
+    const raw = localStorage.getItem(SK_SCHEDULE);
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return defaultSchedule;
+}
+
+let schedule = loadSchedule();
+
+function saveSchedule() {
+  localStorage.setItem(SK_SCHEDULE, JSON.stringify(schedule));
+}
+
+// 首次运行：写入默认课表
+if (!localStorage.getItem(SK_SCHEDULE)) {
+  saveSchedule();
+}
+
+const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const timeNames = ['一', '二', '三', '四', '五'];
+
+const startDate = new Date(2026, 2, 2); // 学期第一天 (周一) — 3月2日
+function getWeek() {
+  const d = Math.floor((new Date() - startDate) / (7*24*60*60*1000)) + 1;
+  return Math.max(1, Math.min(17, d));
+}
+
+// 根据当前周和星期几算出实际日期
+function getDayDate(dayIdx) {
+  const d = new Date(startDate);
+  d.setDate(d.getDate() + (curWeek - 1) * 7 + dayIdx);
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
+
+let curWeek = getWeek();
+let todayIdx = (new Date().getDay() + 6) % 7; // 周一=0
+
+// 周次下拉
+const ws = document.getElementById('weekSelect');
+for (let i = 1; i <= 17; i++) {
+  const o = document.createElement('option');
+  o.value = i; o.textContent = '第' + i + '周';
+  if (i === curWeek) o.selected = true;
+  ws.appendChild(o);
+}
+ws.addEventListener('change', () => { curWeek = +ws.value; renderSchedule(); });
+
+// 每30分钟检查一次是否到了新的一周
+setInterval(() => {
+  const realWeek = getWeek();
+  if (realWeek !== curWeek && ws.value == curWeek) {
+    curWeek = realWeek;
+    ws.value = curWeek;
+    renderSchedule();
+  }
+}, 30 * 60 * 1000);
+
+// ===== 渲染课表 =====
+function renderSchedule() {
+  const g = document.getElementById('scheduleGrid');
+  g.innerHTML = '';
+
+  // 表头
+  const corner = document.createElement('div');
+  g.appendChild(corner);
+  for (let d = 0; d < 7; d++) {
+    const h = document.createElement('div');
+    h.className = 'grid-header' + (d === todayIdx ? ' curr' : '');
+    const dateStr = getDayDate(d);
+    h.innerHTML = `${dayNames[d]}<br><small style="font-weight:400;font-size:9px;opacity:0.7">${dateStr}</small>`;
+    g.appendChild(h);
+  }
+
+  // 课表
+  for (let t = 0; t < 5; t++) {
+    const tc = document.createElement('div');
+    tc.className = 'time-cell';
+    tc.textContent = timeNames[t];
+    g.appendChild(tc);
+
+    for (let d = 0; d < 7; d++) {
+      const cell = document.createElement('div');
+      cell.className = 'course-cell';
+      const courses = schedule[d][t];
+      if (courses && courses.length > 0) {
+        let found = null;
+        for (const c of courses) {
+          if (c.weeks.includes(curWeek)) { found = c; break; }
+        }
+        if (found) {
+          cell.className += ' on';
+          cell.innerHTML = `<span class="cn">${found.name}</span>${found.room ? `<span class="cr">${found.room}</span>` : ''}`;
+        } else {
+          cell.className += ' off';
+        }
+      } else {
+        cell.className += ' off';
+      }
+      g.appendChild(cell);
+    }
+  }
+}
+
+// ===== 备忘录 =====
+const SK = 'widget_memos_v2';
+let memos = (() => { try { return JSON.parse(localStorage.getItem(SK)) || []; } catch (_) { return []; } })();
+function save() { localStorage.setItem(SK, JSON.stringify(memos)); }
+
+let dragDataIdx = -1; // 被拖拽元素在 memos 数组中的原始索引
+
+function renderMemos() {
+  const list = document.getElementById('memoList');
+  if (!memos.length) { list.innerHTML = '<div class="empty-hint">还没有备忘 ~</div>'; return; }
+  list.innerHTML = memos.map((m, i) => `
+    <li class="${m.done ? 'ok' : ''}" draggable="true" data-idx="${i}"
+        ondragstart="onDragStart(event, ${i})"
+        ondragend="onDragEnd(event)"
+        ondragover="onDragOver(event)"
+        ondrop="onDrop(event)">
+      <span class="drag-handle" title="拖动排序">⠿</span>
+      <div class="memo-cb" onclick="toggle(${i})"></div>
+      <span class="memo-txt" onclick="openModal(${i})" ondblclick="startEdit(${i}, this)">${m.text.replace(/</g,'&lt;')}</span>
+      ${(m.images && m.images.length) || m.detail ? `<span class="memo-badges">${m.images && m.images.length ? `<span class="memo-badge" title="含${m.images.length}张图片">🖼️</span>` : ''}${m.detail ? `<span class="memo-badge" title="有详细内容">📝</span>` : ''}</span>` : ''}
+      <button class="memo-del" onclick="del(${i})">×</button>
+    </li>`).join('');
+}
+
+// ---- FLIP 动画辅助 ----
+function recordY() {
+  const map = new Map();
+  document.querySelectorAll('#memoList li').forEach(el => {
+    map.set(el.dataset.idx, el.getBoundingClientRect().top);
+  });
+  return map;
+}
+
+function playFLIP(oldY) {
+  const items = document.querySelectorAll('#memoList li');
+  items.forEach(el => {
+    const prev = oldY.get(el.dataset.idx);
+    if (prev === undefined) return;
+    const curr = el.getBoundingClientRect().top;
+    const delta = prev - curr;
+    if (Math.abs(delta) < 1) return;
+
+    // 瞬间归位到旧位置
+    el.style.transition = 'none';
+    el.style.transform = `translateY(${delta}px)`;
+
+    // 下一帧弹回新位置
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        el.style.transition = 'transform 0.22s cubic-bezier(0.2, 0.8, 0.3, 1.03)';
+        el.style.transform = '';
+      });
+    });
+  });
+}
+
+// ---- 拖拽事件 ----
+function onDragStart(e, i) {
+  dragDataIdx = i;
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setDragImage(e.currentTarget, 0, 0);
+}
+
+function onDragEnd(e) {
+  document.querySelectorAll('#memoList li').forEach(el => {
+    el.classList.remove('dragging');
+    el.style.transition = '';
+    el.style.transform = '';
+  });
+  dragDataIdx = -1;
+  syncAndRefresh();
+}
+
+function onDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+
+  const dragEl = document.querySelector(`#memoList li[data-idx="${dragDataIdx}"]`);
+  if (!dragEl) return;
+
+  let targetEl = e.target;
+  while (targetEl && targetEl.tagName !== 'LI') targetEl = targetEl.parentElement;
+  if (!targetEl || targetEl === dragEl) return;
+
+  const list = document.getElementById('memoList');
+  const curIdx = [...list.children].indexOf(dragEl);
+  const targetIdx = [...list.children].indexOf(targetEl);
+
+  // 鼠标在目标上半 → 插前面，下半 → 插后面
+  const rect = targetEl.getBoundingClientRect();
+  const insertBefore = e.clientY < rect.top + rect.height / 2;
+
+  // 计算期望位置，已经在位就跳过（防止来回抖）
+  const wantIdx = insertBefore ? targetIdx : targetIdx + 1;
+  if (curIdx === wantIdx) return;
+  if (insertBefore && curIdx === targetIdx - 1) return;
+  if (!insertBefore && curIdx === targetIdx + 1) return;
+
+  const oldY = recordY();
+  if (insertBefore) {
+    list.insertBefore(dragEl, targetEl);
+  } else {
+    list.insertBefore(dragEl, targetEl.nextSibling);
+  }
+  playFLIP(oldY);
+}
+
+function onDrop(e) {
+  e.preventDefault();
+  syncAndRefresh();
+}
+
+function syncAndRefresh() {
+  const items = document.querySelectorAll('#memoList li');
+  const newMemos = [];
+  items.forEach(el => {
+    const idx = parseInt(el.dataset.idx);
+    newMemos.push(memos[idx]);
+  });
+  memos = newMemos;
+  save();
+  renderMemos();
+}
+
+// ===== 备忘录详情模态框 =====
+let currentMemoIdx = -1;
+let pendingImages = [];
+
+function openModal(i) {
+  currentMemoIdx = i;
+  const m = memos[i];
+  pendingImages = m.images ? [...m.images] : [];
+  document.getElementById('modalTitle').value = m.text || '';
+  document.getElementById('modalDetail').value = m.detail || '';
+  renderModalImages();
+  document.getElementById('memoModal').style.display = 'flex';
+}
+
+function closeModal() {
+  if (currentMemoIdx < 0) return;
+  const m = memos[currentMemoIdx];
+  const newTitle = document.getElementById('modalTitle').value.trim();
+  const newDetail = document.getElementById('modalDetail').value.trim();
+  if (newTitle) m.text = newTitle;
+  m.detail = newDetail || '';
+  m.images = pendingImages.length ? [...pendingImages] : [];
+  if (!m.detail) delete m.detail;
+  if (!m.images || !m.images.length) delete m.images;
+  save();
+  renderMemos();
+  document.getElementById('memoModal').style.display = 'none';
+  currentMemoIdx = -1;
+}
+
+function onBackdropClick(e) {
+  if (e.target === document.getElementById('memoModal')) closeModal();
+}
+
+function renderModalImages() {
+  const grid = document.getElementById('modalImageGrid');
+  if (!pendingImages.length) { grid.innerHTML = ''; return; }
+  grid.innerHTML = pendingImages.map((img, idx) => `
+    <div class="image-thumb" onclick="openImgPreview(${idx})">
+      <img src="${img}" alt="">
+      <button class="img-del" onclick="event.stopPropagation(); removePendingImage(${idx})">×</button>
+    </div>`).join('');
+}
+
+function openImgPreview(idx) {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const cp = require('child_process');
+  const base64 = pendingImages[idx];
+  const tmpFile = path.join(os.tmpdir(), 'memo_img_' + Date.now() + '.png');
+  const base64Data = base64.replace(/^data:image\/\w+;base64,/, '');
+  fs.writeFileSync(tmpFile, base64Data, 'base64');
+  cp.exec('start "" "' + tmpFile + '"');
+}
+
+
+function pickImage() {
+  document.getElementById('imageFileInput').click();
+}
+
+function onImagePicked(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 2 * 1024 * 1024 && !confirm('图片超过 2MB，继续添加吗？')) {
+    e.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingImages.push(reader.result);
+    renderModalImages();
+    e.target.value = '';
+  };
+  reader.readAsDataURL(file);
+}
+
+function removePendingImage(idx) {
+  pendingImages.splice(idx, 1);
+  renderModalImages();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('memoModal').style.display === 'flex') {
+    closeModal();
+  }
+});
+
+// Ctrl+V 粘贴图片（模态框打开时生效）
+document.addEventListener('paste', e => {
+  if (document.getElementById('memoModal').style.display !== 'flex') return;
+  if (currentMemoIdx < 0) return;
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  for (const item of items) {
+    if (item.type.startsWith('image/')) {
+      e.preventDefault();
+      const blob = item.getAsFile();
+      const reader = new FileReader();
+      reader.onload = () => {
+        pendingImages.push(reader.result);
+        renderModalImages();
+      };
+      reader.readAsDataURL(blob);
+      break;
+    }
+  }
+});
+
+
+function addMemo() {
+  const inp = document.getElementById('memoInput');
+  const t = inp.value.trim();
+  if (!t) return;
+  memos.push({ text: t, done: false, ts: Date.now() });
+  save(); renderMemos(); inp.value = ''; inp.focus();
+}
+
+function toggle(i) { memos[i].done = !memos[i].done; save(); renderMemos(); }
+function del(i) { memos.splice(i, 1); save(); renderMemos(); }
+
+function startEdit(i, el) {
+  const text = memos[i].text;
+  const inp = document.createElement('input');
+  inp.className = 'memo-edit-input';
+  inp.value = text;
+  inp.maxLength = 150;
+  el.innerHTML = '';
+  el.appendChild(inp);
+  inp.focus();
+  inp.select();
+
+  let done = false;
+  const commit = () => {
+    if (done) return;
+    done = true;
+    const newText = inp.value.trim();
+    if (newText && newText !== text) {
+      memos[i].text = newText;
+      save();
+    }
+    renderMemos();
+  };
+
+  inp.addEventListener('blur', commit);
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') inp.blur();
+    if (e.key === 'Escape') { inp.value = text; inp.blur(); }
+  });
+  inp.addEventListener('mousedown', e => e.stopPropagation());
+}
+
+document.getElementById('memoInput').addEventListener('keydown', e => { if (e.key === 'Enter') addMemo(); });
+
+// ===== 课表导入/导出 =====
+function importScheduleClick() {
+  document.getElementById('scheduleFileInput').click();
+}
+
+function importSchedule(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      if (!Array.isArray(data) || data.length !== 7) throw new Error();
+      for (let d = 0; d < 7; d++) {
+        if (!Array.isArray(data[d]) || data[d].length !== 5) throw new Error();
+        for (let t = 0; t < 5; t++) {
+          if (!Array.isArray(data[d][t])) throw new Error();
+          for (const c of data[d][t]) {
+            if (!c.name || !Array.isArray(c.weeks)) throw new Error();
+          }
+        }
+      }
+      schedule = data;
+      saveSchedule();
+      renderSchedule();
+      alert('课表导入成功！');
+    } catch (_) {
+      alert('课表文件格式不正确，请检查后重试。');
+    }
+  };
+  reader.readAsText(file);
+  // 重置 input，允许重复导入同一文件
+  document.getElementById('scheduleFileInput').value = '';
+}
+
+function exportSchedule() {
+  const blob = new Blob([JSON.stringify(schedule, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '课表.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+// ===== 初始渲染 =====
+renderSchedule();
+renderMemos();
+</script>
+</body>
+</html>
