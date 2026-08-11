@@ -2,6 +2,8 @@
 
 一个基于 Electron 的桌面课表备忘录挂件：悬浮球形态，点击展开课表面板，支持备忘录拖拽排序、详情编辑、开机自启动。
 
+![License](https://img.shields.io/github/license/Savrc3/course-schedule-widget)
+
 > 本项目为个人学习项目，内置课表为**示例数据**，请按下方说明替换为你自己的课表。
 
 ## 功能
